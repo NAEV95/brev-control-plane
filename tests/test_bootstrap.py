@@ -10,6 +10,7 @@ def test_bootstrap_renderer_launches_worker_with_user_install_and_token_env_refe
     )
 
     assert "git clone https://example.invalid/org/repo.git" in script
+    assert "python3 -m pip install --user --upgrade pip setuptools wheel" in script
     assert "python3 -m pip install --user ." in script
     assert "python3 -m pip install -e" not in script
     assert "--server-url https://queue.example.invalid" in script
