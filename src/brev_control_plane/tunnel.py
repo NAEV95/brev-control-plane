@@ -54,6 +54,8 @@ def build_reverse_tunnel_command(spec: ReverseTunnelSpec) -> list[str]:
             "-o",
             "ControlMaster=no",
             "-o",
+            "ControlPath=none",
+            "-o",
             "ControlPersist=no",
         ]
     )

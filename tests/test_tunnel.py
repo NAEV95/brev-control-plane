@@ -28,6 +28,7 @@ def test_reverse_tunnel_command_runs_foreground_with_keepalives():
     assert "ServerAliveCountMax=3" in command
     assert "BatchMode=yes" in command
     assert "ControlMaster=no" in command
+    assert "ControlPath=none" in command
     assert "ControlPersist=no" in command
     assert command[-1] == "worker-001"
 
