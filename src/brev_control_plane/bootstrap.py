@@ -10,16 +10,32 @@ def render_worker_bootstrap(
     server_url: str,
     token_env_name: str,
     worker_name: str,
+    remote_env_file: str | None = None,
     repo_dir: str = "$HOME/brev-control-plane",
     work_dir: str = "$HOME/brev-control-plane-work",
 ) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env_name):
         raise ValueError("token_env_name must be a shell environment variable name")
     token_ref = f"${{{token_env_name}:?required}}"
-    return "\n".join(
+    lines = [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+    ]
+    if remote_env_file is not None:
+        remote_env_path = shlex.quote(remote_env_file)
+        lines.extend(
+            [
+                f"if [ ! -f {remote_env_path} ]; then",
+                '  echo "required remote env file not found" >&2',
+                "  exit 1",
+                "fi",
+                "set -a",
+                f"source {remote_env_path}",
+                "set +a",
+            ]
+        )
+    lines.extend(
         [
-            "#!/usr/bin/env bash",
-            "set -euo pipefail",
             f': "{token_ref}"',
             "if ! command -v git >/dev/null || ! command -v python3 >/dev/null || ! python3 -m pip --version >/dev/null 2>&1; then",
             "  sudo apt-get update",
@@ -40,3 +56,4 @@ def render_worker_bootstrap(
             "",
         ]
     )
+    return "\n".join(lines)

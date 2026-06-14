@@ -1727,6 +1727,48 @@ def test_cli_fleet_bootstrap_workers_uses_token_env_name_not_secret_value():
     assert payload["instances"] == ["smoke-001"]
 
 
+def test_cli_fleet_bootstrap_workers_forwards_remote_env_file_without_secret_value(
+    monkeypatch,
+):
+    stdout = io.StringIO()
+    client = FakeBrevClient()
+    client.instances = [{"id": "inst-1", "name": "smoke-001", "status": "RUNNING"}]
+    secret_value = "secret-token"
+    monkeypatch.setenv("QUEUE_TOKEN", secret_value)
+
+    code = main(
+        [
+            "fleet",
+            "bootstrap-workers",
+            "--name-prefix",
+            "smoke",
+            "--repo-url",
+            "https://example.invalid/org/repo.git",
+            "--server-url",
+            "https://queue.example.invalid",
+            "--token-env",
+            "QUEUE_TOKEN",
+            "--remote-env-file",
+            "/tmp/control-plane-worker.env",
+        ],
+        stdout=stdout,
+        client=client,
+    )
+
+    assert code == 0
+    assert len(client.exec_calls) == 1
+    command = client.exec_calls[0]["command"]
+    assert "source /tmp/control-plane-worker.env" in command
+    assert command.index("source /tmp/control-plane-worker.env") < command.index(
+        ': "${QUEUE_TOKEN:?required}"'
+    )
+    assert "--token-env QUEUE_TOKEN" in command
+    assert secret_value not in command
+    payload = json.loads(stdout.getvalue())
+    assert payload["instances"] == ["smoke-001"]
+    assert secret_value not in stdout.getvalue()
+
+
 def test_cli_fleet_tunnel_supervises_matching_instances():
     stdout = io.StringIO()
     client = FakeBrevClient()

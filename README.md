@@ -189,6 +189,18 @@ brev-control-plane fleet bootstrap-workers \
 
 The bootstrap command renders scripts that reference the token environment
 variable by name; it does not embed the token value in the generated command.
+If the token is stored in an env file already copied to each remote instance,
+pass its path with `--remote-env-file` so the bootstrap script sources it before
+checking `--token-env`:
+
+```bash
+brev-control-plane fleet bootstrap-workers \
+  --name-prefix worker \
+  --repo-url https://example.invalid/org/repo.git \
+  --server-url http://queue.example.invalid:8080 \
+  --token-env BREV_QUEUE_TOKEN \
+  --remote-env-file /tmp/worker.env
+```
 
 Supervise reverse tunnels for workers that need to reach a queue bound to the
 orchestrator host. Use this instead of manually backgrounding `ssh -f -N -R`.

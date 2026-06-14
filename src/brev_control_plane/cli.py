@@ -97,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     fleet_bootstrap.add_argument("--repo-url", required=True)
     fleet_bootstrap.add_argument("--server-url", required=True)
     fleet_bootstrap.add_argument("--token-env", default="BREV_QUEUE_TOKEN")
+    fleet_bootstrap.add_argument("--remote-env-file")
     fleet_bootstrap.add_argument("--require-org")
     fleet_bootstrap.add_argument("--host", action="store_true")
     fleet_tunnel = fleet_subparsers.add_parser(
@@ -508,6 +509,7 @@ def _fleet_bootstrap_workers(
             server_url=args.server_url,
             token_env_name=args.token_env,
             worker_name=name,
+            remote_env_file=args.remote_env_file,
         )
         output = brev_client.exec_instance(name, script, host=args.host)
         results.append({"instance": name, "ok": True, "output": output})

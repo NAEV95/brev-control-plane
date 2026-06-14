@@ -19,3 +19,22 @@ def test_bootstrap_renderer_launches_worker_with_user_install_and_token_env_refe
     assert "QUEUE_TOKEN" in script
     assert ': "${QUEUE_TOKEN:?required}"' in script
     assert "secret-token" not in script
+
+
+def test_bootstrap_renderer_sources_remote_env_file_before_token_check_without_secret_values():
+    secret_value = "secret-token"
+    script = render_worker_bootstrap(
+        repo_url="https://example.invalid/org/repo.git",
+        server_url="https://queue.example.invalid",
+        token_env_name="QUEUE_TOKEN",
+        worker_name="worker-001",
+        remote_env_file="/tmp/control-plane-worker.env",
+    )
+
+    assert "if [ ! -f /tmp/control-plane-worker.env ]; then" in script
+    assert "set -a\nsource /tmp/control-plane-worker.env\nset +a" in script
+    assert script.index("source /tmp/control-plane-worker.env") < script.index(
+        ': "${QUEUE_TOKEN:?required}"'
+    )
+    assert "--token-env QUEUE_TOKEN" in script
+    assert secret_value not in script
