@@ -620,6 +620,26 @@ def test_cli_fleet_down_deletes_only_matching_instances_with_confirmation():
     ]
 
 
+def test_cli_fleet_down_matches_brev_lowercased_names_case_insensitively():
+    stdout = io.StringIO()
+    client = FakeBrevClient()
+    client.instances = [
+        {"id": "inst-1", "name": "fig4-smoke-001", "status": "RUNNING"},
+        {"id": "inst-2", "name": "other-001", "status": "RUNNING"},
+    ]
+
+    code = main(
+        ["fleet", "down", "--name-prefix", "Fig4-Smoke", "--yes", "--no-wait"],
+        stdout=stdout,
+        client=client,
+    )
+
+    assert code == 0
+    assert client.deleted == ["fig4-smoke-001"]
+    payload = json.loads(stdout.getvalue())
+    assert payload["deleted"] == ["fig4-smoke-001"]
+
+
 def test_cli_fleet_down_records_deleted_events(tmp_path):
     stdout = io.StringIO()
     client = FakeBrevClient()

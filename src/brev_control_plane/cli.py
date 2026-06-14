@@ -1052,10 +1052,11 @@ def _matching_instance_names_or_empty(
     prefix = name_prefix.strip()
     if len(prefix) < 3:
         raise PlanError("name_prefix must be at least 3 characters")
+    normalized_prefix = prefix.lower()
     names = [
         str(instance.get("name", ""))
         for instance in client.list_instances()
-        if str(instance.get("name", "")).startswith(f"{prefix}-")
+        if str(instance.get("name", "")).lower().startswith(f"{normalized_prefix}-")
     ]
     return sorted(names)
 
