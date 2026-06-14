@@ -113,6 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
     fleet_tunnel.add_argument("--ssh-config")
     fleet_tunnel.add_argument("--restart-delay-seconds", type=float, default=2.0)
     fleet_tunnel.add_argument("--max-restart-delay-seconds", type=float, default=60.0)
+    fleet_tunnel.add_argument("--poll-seconds", type=float, default=1.0)
     fleet_tunnel.add_argument("--once", action="store_true")
 
     inventory = subparsers.add_parser("inventory", help="Manage local inventory state.")
@@ -528,6 +529,8 @@ def _fleet_tunnel(
         raise PlanError("remote-port must be positive")
     if args.local_port <= 0:
         raise PlanError("local-port must be positive")
+    if args.poll_seconds < 0:
+        raise PlanError("poll-seconds must be non-negative")
     brev_client = client or BrevClient()
     _require_active_org(brev_client, args.require_org)
     names = _matching_instance_names(brev_client, args.name_prefix)
@@ -559,6 +562,7 @@ def _fleet_tunnel(
         emit=emit,
         restart_delay_seconds=args.restart_delay_seconds,
         max_restart_delay_seconds=args.max_restart_delay_seconds,
+        poll_interval_seconds=args.poll_seconds,
     )
     if args.once:
         supervisor.run_once()

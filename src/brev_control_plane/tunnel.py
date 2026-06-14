@@ -81,11 +81,14 @@ class TunnelSupervisor:
         emit: Callable[[dict[str, object]], None] | None = None,
         restart_delay_seconds: float = 2.0,
         max_restart_delay_seconds: float = 60.0,
+        poll_interval_seconds: float = 1.0,
     ) -> None:
         if not specs:
             raise ValueError("at least one tunnel spec is required")
         if restart_delay_seconds < 0:
             raise ValueError("restart_delay_seconds must be non-negative")
+        if poll_interval_seconds < 0:
+            raise ValueError("poll_interval_seconds must be non-negative")
         if max_restart_delay_seconds < restart_delay_seconds:
             raise ValueError(
                 "max_restart_delay_seconds must be >= restart_delay_seconds"
@@ -96,12 +99,14 @@ class TunnelSupervisor:
         self.emit = emit or (lambda event: None)
         self.restart_delay_seconds = restart_delay_seconds
         self.max_restart_delay_seconds = max_restart_delay_seconds
+        self.poll_interval_seconds = poll_interval_seconds
         self._restart_delays = {
             spec.instance_name: restart_delay_seconds for spec in specs
         }
         self._processes: dict[str, TunnelProcess] = {}
 
-    def run_once(self) -> None:
+    def run_once(self) -> bool:
+        exited = False
         for spec in self.specs:
             if spec.instance_name in self._processes:
                 continue
@@ -116,6 +121,7 @@ class TunnelSupervisor:
             returncode = process.poll()
             if returncode is None:
                 continue
+            exited = True
             self.emit(
                 {
                     "event": "fleet.tunnel.exited",
@@ -146,7 +152,12 @@ class TunnelSupervisor:
                 )
             else:
                 self._restart_delays[spec.instance_name] = self.restart_delay_seconds
+        return exited
 
-    def run_forever(self) -> None:
-        while True:
-            self.run_once()
+    def run_forever(self, *, max_iterations: int | None = None) -> None:
+        iterations = 0
+        while max_iterations is None or iterations < max_iterations:
+            exited = self.run_once()
+            iterations += 1
+            if not exited and self.poll_interval_seconds > 0:
+                self.sleep(self.poll_interval_seconds)

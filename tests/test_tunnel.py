@@ -144,3 +144,26 @@ def test_tunnel_supervisor_delays_restart_after_clean_exit():
         "fleet.tunnel.exited",
         "fleet.tunnel.restart_scheduled",
     ]
+
+
+def test_tunnel_supervisor_run_forever_sleeps_between_healthy_polls():
+    commands: list[list[str]] = []
+    sleeps: list[float] = []
+
+    spec = ReverseTunnelSpec(
+        instance_name="worker-001",
+        remote_port=8774,
+        local_host="127.0.0.1",
+        local_port=8776,
+    )
+    supervisor = TunnelSupervisor(
+        specs=[spec],
+        popen=lambda command: commands.append(command) or FakeProcess(None),
+        sleep=sleeps.append,
+        poll_interval_seconds=0.25,
+    )
+
+    supervisor.run_forever(max_iterations=3)
+
+    assert len(commands) == 1
+    assert sleeps == [0.25, 0.25, 0.25]
