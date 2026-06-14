@@ -4,8 +4,9 @@ import sys
 import threading
 import textwrap
 import urllib.request
+from datetime import datetime, timezone
 
-from brev_control_plane.queue_protocol import QueueJob
+from brev_control_plane.queue_protocol import QueueJob, QueueLease
 from brev_control_plane.queue_server import create_queue_server
 from brev_control_plane.queue_store import QueueStore
 from brev_control_plane.worker import run_worker_once
@@ -244,3 +245,60 @@ def test_worker_returns_false_when_no_lease_is_available(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+class RetryCompleteClient:
+    def __init__(self) -> None:
+        self.complete_calls = 0
+        self.heartbeat_calls = 0
+        self.lease_value = QueueLease(
+            job_id="job-1",
+            lease_id="lease-1",
+            worker_id="worker-1",
+            attempt=1,
+            expires_at=datetime.now(timezone.utc),
+            job=QueueJob(command="echo ok", experiment_id="exp"),
+        )
+
+    def lease(self, *, worker_id: str, lease_seconds: int):
+        return self.lease_value
+
+    def heartbeat(self, *, job_id: str, lease_id: str, lease_seconds: int) -> None:
+        self.heartbeat_calls += 1
+
+    def complete(self, **kwargs) -> None:
+        self.complete_calls += 1
+        if self.complete_calls == 1:
+            raise RuntimeError("temporary tunnel outage")
+
+    def fail(self, **kwargs) -> None:
+        raise AssertionError("fail should not be called for successful job")
+
+
+def test_worker_retries_terminal_complete_when_queue_temporarily_unreachable(
+    monkeypatch, tmp_path
+):
+    fake = RetryCompleteClient()
+    monkeypatch.setattr("brev_control_plane.worker.QueueClient", lambda **kwargs: fake)
+    monkeypatch.setattr(
+        "brev_control_plane.worker._run_job",
+        lambda job, job_dir: {
+            "artifacts": [],
+            "ok": True,
+            "returncode": 0,
+            "stderr": "",
+            "stdout": "ok\n",
+        },
+    )
+
+    did_work = run_worker_once(
+        server_url="http://queue.invalid",
+        token="token",
+        work_dir=tmp_path,
+        worker_id="worker-1",
+        report_attempts=2,
+        report_retry_delay_seconds=0.0,
+    )
+
+    assert did_work is True
+    assert fake.complete_calls == 2

@@ -1705,3 +1705,47 @@ def test_cli_fleet_bootstrap_workers_uses_token_env_name_not_secret_value():
     assert "secret-token" not in command
     payload = json.loads(stdout.getvalue())
     assert payload["instances"] == ["smoke-001"]
+
+
+def test_cli_fleet_tunnel_supervises_matching_instances():
+    stdout = io.StringIO()
+    client = FakeBrevClient()
+    client.instances = [
+        {"id": "inst-1", "name": "worker-001", "status": "running"},
+        {"id": "inst-2", "name": "other-001", "status": "running"},
+    ]
+    calls = []
+
+    def tunnel_runner(specs, **kwargs):
+        calls.append((specs, kwargs))
+        return 0
+
+    rc = main(
+        [
+            "fleet",
+            "tunnel",
+            "--name-prefix",
+            "worker",
+            "--remote-port",
+            "8774",
+            "--local-port",
+            "8776",
+            "--local-host",
+            "127.0.0.1",
+            "--ssh-config",
+            "/tmp/brev_ssh_config",
+            "--once",
+        ],
+        stdout=stdout,
+        client=client,
+        tunnel_runner=tunnel_runner,
+    )
+
+    assert rc == 0
+    assert len(calls) == 1
+    specs, kwargs = calls[0]
+    assert [spec.instance_name for spec in specs] == ["worker-001"]
+    assert specs[0].remote_port == 8774
+    assert specs[0].local_port == 8776
+    assert specs[0].ssh_config == "/tmp/brev_ssh_config"
+    assert kwargs["once"] is True

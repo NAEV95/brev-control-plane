@@ -173,6 +173,10 @@ brev-control-plane worker run \
   --work-dir /tmp/brev-control-plane-work
 ```
 
+Workers retry terminal completion/failure reports by default. This keeps a
+finished job from being lost during a short queue or tunnel outage while the
+worker continues to heartbeat the active lease.
+
 Bootstrap queue workers on matching instances:
 
 ```bash
@@ -185,6 +189,22 @@ brev-control-plane fleet bootstrap-workers \
 
 The bootstrap command renders scripts that reference the token environment
 variable by name; it does not embed the token value in the generated command.
+
+Supervise reverse tunnels for workers that need to reach a queue bound to the
+orchestrator host. Use this instead of manually backgrounding `ssh -f -N -R`.
+The command runs foreground SSH processes, enables forward-failure detection and
+keepalives, restarts failed tunnels with bounded backoff, and records audit
+events when `--db` is supplied.
+
+```bash
+brev-control-plane fleet tunnel \
+  --name-prefix worker \
+  --remote-port 8774 \
+  --local-host 127.0.0.1 \
+  --local-port 8080 \
+  --ssh-config "$HOME/.brev/ssh_config" \
+  --db ./fleet.sqlite3
+```
 
 Example `job.json`:
 

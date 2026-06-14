@@ -24,6 +24,7 @@ from .planner import CpuFilter, PlanError, plan_fleet
 from .queue_protocol import QueueJob, QueueProtocolError
 from .queue_server import create_queue_server
 from .queue_store import QueueStore
+from .tunnel import ReverseTunnelSpec, TunnelSupervisor
 from .worker import QueueClient, run_worker
 from .state import StateStore
 
@@ -98,6 +99,20 @@ def build_parser() -> argparse.ArgumentParser:
     fleet_bootstrap.add_argument("--token-env", default="BREV_QUEUE_TOKEN")
     fleet_bootstrap.add_argument("--require-org")
     fleet_bootstrap.add_argument("--host", action="store_true")
+    fleet_tunnel = fleet_subparsers.add_parser(
+        "tunnel",
+        help="Supervise reverse SSH tunnels for queue access on matching instances.",
+    )
+    fleet_tunnel.add_argument("--name-prefix", required=True)
+    fleet_tunnel.add_argument("--require-org")
+    fleet_tunnel.add_argument("--db")
+    fleet_tunnel.add_argument("--remote-port", type=int, required=True)
+    fleet_tunnel.add_argument("--local-host", default="127.0.0.1")
+    fleet_tunnel.add_argument("--local-port", type=int, required=True)
+    fleet_tunnel.add_argument("--ssh-config")
+    fleet_tunnel.add_argument("--restart-delay-seconds", type=float, default=2.0)
+    fleet_tunnel.add_argument("--max-restart-delay-seconds", type=float, default=60.0)
+    fleet_tunnel.add_argument("--once", action="store_true")
 
     inventory = subparsers.add_parser("inventory", help="Manage local inventory state.")
     inventory_subparsers = inventory.add_subparsers(
@@ -175,6 +190,9 @@ def build_parser() -> argparse.ArgumentParser:
     worker_run.add_argument("--worker-id")
     worker_run.add_argument("--poll-seconds", type=float, default=5.0)
     worker_run.add_argument("--lease-seconds", type=int, default=300)
+    worker_run.add_argument("--report-attempts", type=int, default=120)
+    worker_run.add_argument("--report-retry-delay-seconds", type=float, default=5.0)
+    worker_run.add_argument("--report-retry-max-delay-seconds", type=float, default=60.0)
     worker_run.add_argument("--once", action="store_true")
 
     return parser
@@ -186,6 +204,7 @@ def main(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     client: BrevClient | None = None,
+    tunnel_runner=None,
 ) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
@@ -207,6 +226,8 @@ def main(
             return _fleet_down(args, stdout, client)
         if args.command == "fleet" and args.fleet_command == "bootstrap-workers":
             return _fleet_bootstrap_workers(args, stdout, client)
+        if args.command == "fleet" and args.fleet_command == "tunnel":
+            return _fleet_tunnel(args, stdout, client, tunnel_runner=tunnel_runner)
         if args.command == "inventory" and args.inventory_command == "refresh":
             return _inventory_refresh(args, stdout, client)
         if args.command == "jobs" and args.jobs_command == "validate":
@@ -494,6 +515,56 @@ def _fleet_bootstrap_workers(
     return 0
 
 
+def _fleet_tunnel(
+    args: argparse.Namespace,
+    stdout: TextIO,
+    client: BrevClient | None,
+    *,
+    tunnel_runner=None,
+) -> int:
+    if args.remote_port <= 0:
+        raise PlanError("remote-port must be positive")
+    if args.local_port <= 0:
+        raise PlanError("local-port must be positive")
+    brev_client = client or BrevClient()
+    _require_active_org(brev_client, args.require_org)
+    names = _matching_instance_names(brev_client, args.name_prefix)
+    specs = [
+        ReverseTunnelSpec(
+            instance_name=name,
+            remote_port=args.remote_port,
+            local_host=args.local_host,
+            local_port=args.local_port,
+            ssh_config=args.ssh_config,
+        )
+        for name in names
+    ]
+    store = _state_store(args.db)
+
+    def emit(event: dict[str, object]) -> None:
+        if store is not None:
+            store.record_live_event(
+                str(event["event"]),
+                instance_name=str(event.get("instance", "")),
+                payload=event,
+            )
+        _write_json(stdout, event)
+
+    if tunnel_runner is not None:
+        return int(tunnel_runner(specs, once=args.once, emit=emit))
+    supervisor = TunnelSupervisor(
+        specs=specs,
+        emit=emit,
+        restart_delay_seconds=args.restart_delay_seconds,
+        max_restart_delay_seconds=args.max_restart_delay_seconds,
+    )
+    if args.once:
+        supervisor.run_once()
+    else:
+        supervisor.run_forever()
+    return 0
+
+
 def _inventory_refresh(
     args: argparse.Namespace,
     stdout: TextIO,
@@ -717,6 +788,9 @@ def _worker_run(args: argparse.Namespace) -> int:
         poll_seconds=args.poll_seconds,
         once=args.once,
         lease_seconds=args.lease_seconds,
+        report_attempts=args.report_attempts,
+        report_retry_delay_seconds=args.report_retry_delay_seconds,
+        report_retry_max_delay_seconds=args.report_retry_max_delay_seconds,
     )
     return 0
 

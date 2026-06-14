@@ -24,7 +24,12 @@ def run_worker_once(
     work_dir: str | Path,
     worker_id: str,
     lease_seconds: int = 300,
+    report_attempts: int = 120,
+    report_retry_delay_seconds: float = 5.0,
+    report_retry_max_delay_seconds: float = 60.0,
 ) -> bool:
+    if report_attempts <= 0:
+        raise ValueError("report_attempts must be positive")
     client = QueueClient(server_url=server_url, token=token)
     lease = client.lease(worker_id=worker_id, lease_seconds=lease_seconds)
     if lease is None:
@@ -40,27 +45,17 @@ def run_worker_once(
     heartbeat_thread.start()
     try:
         result = _run_job(lease.job, job_dir)
+        _report_terminal_result_with_retries(
+            client=client,
+            lease=lease,
+            result=result,
+            attempts=report_attempts,
+            delay_seconds=report_retry_delay_seconds,
+            max_delay_seconds=report_retry_max_delay_seconds,
+        )
     finally:
         stop_heartbeat.set()
         heartbeat_thread.join(timeout=1.0)
-    if result["ok"]:
-        client.complete(
-            job_id=lease.job_id,
-            lease_id=lease.lease_id,
-            artifacts=result["artifacts"],
-            returncode=result["returncode"],
-            stdout=result["stdout"],
-            stderr=result["stderr"],
-        )
-    else:
-        client.fail(
-            job_id=lease.job_id,
-            lease_id=lease.lease_id,
-            error=result["error"],
-            returncode=result.get("returncode"),
-            stdout=result.get("stdout", ""),
-            stderr=result.get("stderr", ""),
-        )
     return True
 
 
@@ -73,6 +68,9 @@ def run_worker(
     poll_seconds: float = 5.0,
     once: bool = False,
     lease_seconds: int = 300,
+    report_attempts: int = 120,
+    report_retry_delay_seconds: float = 5.0,
+    report_retry_max_delay_seconds: float = 60.0,
 ) -> None:
     resolved_worker_id = worker_id or f"worker-{uuid.uuid4().hex[:12]}"
     while True:
@@ -82,11 +80,58 @@ def run_worker(
             work_dir=work_dir,
             worker_id=resolved_worker_id,
             lease_seconds=lease_seconds,
+            report_attempts=report_attempts,
+            report_retry_delay_seconds=report_retry_delay_seconds,
+            report_retry_max_delay_seconds=report_retry_max_delay_seconds,
         )
         if once:
             return
         if not did_work and poll_seconds > 0:
             time.sleep(poll_seconds)
+
+
+def _report_terminal_result_with_retries(
+    *,
+    client: "QueueClient",
+    lease: QueueLease,
+    result: dict[str, Any],
+    attempts: int,
+    delay_seconds: float,
+    max_delay_seconds: float,
+) -> None:
+    delay = max(0.0, delay_seconds)
+    last_error: BaseException | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            if result["ok"]:
+                client.complete(
+                    job_id=lease.job_id,
+                    lease_id=lease.lease_id,
+                    artifacts=result["artifacts"],
+                    returncode=result["returncode"],
+                    stdout=result["stdout"],
+                    stderr=result["stderr"],
+                )
+            else:
+                client.fail(
+                    job_id=lease.job_id,
+                    lease_id=lease.lease_id,
+                    error=result["error"],
+                    returncode=result.get("returncode"),
+                    stdout=result.get("stdout", ""),
+                    stderr=result.get("stderr", ""),
+                )
+            return
+        except Exception as error:
+            last_error = error
+            if attempt == attempts:
+                break
+            if delay > 0:
+                time.sleep(delay)
+                delay = min(max_delay_seconds, delay * 2)
+    raise RuntimeError(
+        f"could not report terminal job result after {attempts} attempts: {last_error}"
+    ) from last_error
 
 
 class QueueClient:
