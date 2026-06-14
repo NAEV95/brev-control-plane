@@ -20,6 +20,7 @@ def render_worker_bootstrap(
     lines = [
         "#!/usr/bin/env bash",
         "set -euo pipefail",
+        'BOOTSTRAP_PYTHON="$(command -v python3 || true)"',
     ]
     if remote_env_file is not None:
         remote_env_path = shlex.quote(remote_env_file)
@@ -29,6 +30,28 @@ def render_worker_bootstrap(
                 '  echo "required remote env file not found" >&2',
                 "  exit 1",
                 "fi",
+            ]
+        )
+    lines.extend(
+        [
+            (
+                'if ! command -v git >/dev/null || [ -z "$BOOTSTRAP_PYTHON" ] '
+                '|| ! "$BOOTSTRAP_PYTHON" -m pip --version >/dev/null 2>&1; then'
+            ),
+            "  sudo apt-get update",
+            "  sudo apt-get install -y git python3 python3-pip",
+            '  BOOTSTRAP_PYTHON="$(command -v python3)"',
+            "fi",
+            f"rm -rf {repo_dir}",
+            f"git clone {shlex.quote(repo_url)} {repo_dir}",
+            f"cd {repo_dir}",
+            '"$BOOTSTRAP_PYTHON" -m pip install --user --upgrade pip setuptools wheel',
+            '"$BOOTSTRAP_PYTHON" -m pip install --user .',
+        ]
+    )
+    if remote_env_file is not None:
+        lines.extend(
+            [
                 "set -a",
                 f"source {remote_env_path}",
                 "set +a",
@@ -37,17 +60,8 @@ def render_worker_bootstrap(
     lines.extend(
         [
             f': "{token_ref}"',
-            "if ! command -v git >/dev/null || ! command -v python3 >/dev/null || ! python3 -m pip --version >/dev/null 2>&1; then",
-            "  sudo apt-get update",
-            "  sudo apt-get install -y git python3 python3-pip",
-            "fi",
-            f"rm -rf {repo_dir}",
-            f"git clone {shlex.quote(repo_url)} {repo_dir}",
-            f"cd {repo_dir}",
-            "python3 -m pip install --user --upgrade pip setuptools wheel",
-            "python3 -m pip install --user .",
             "mkdir -p " + work_dir,
-            "nohup python3 -m brev_control_plane worker run "
+            'nohup "$BOOTSTRAP_PYTHON" -m brev_control_plane worker run '
             f"--server-url {shlex.quote(server_url)} "
             f"--token-env {shlex.quote(token_env_name)} "
             f"--worker-id {shlex.quote(worker_name)} "
