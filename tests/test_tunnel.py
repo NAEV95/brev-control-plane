@@ -73,13 +73,14 @@ def test_tunnel_supervisor_restarts_exited_processes_without_shell():
 
     assert len(commands) == 2
     assert commands[0][0] == "ssh"
-    assert sleeps == [2.0]
+    assert sleeps == [2.0, 2.0]
     assert [event["event"] for event in events] == [
         "fleet.tunnel.started",
         "fleet.tunnel.exited",
         "fleet.tunnel.restart_scheduled",
         "fleet.tunnel.started",
         "fleet.tunnel.exited",
+        "fleet.tunnel.restart_scheduled",
     ]
 
 
@@ -111,3 +112,32 @@ def test_tunnel_supervisor_starts_all_specs_before_polling():
 
     assert [command[-1] for command in commands] == ["worker-001", "worker-002"]
     assert [event["instance"] for event in events] == ["worker-001", "worker-002"]
+
+
+def test_tunnel_supervisor_delays_restart_after_clean_exit():
+    sleeps: list[float] = []
+    events: list[dict[str, object]] = []
+
+    spec = ReverseTunnelSpec(
+        instance_name="worker-001",
+        remote_port=8774,
+        local_host="127.0.0.1",
+        local_port=8776,
+    )
+    supervisor = TunnelSupervisor(
+        specs=[spec],
+        popen=lambda command: FakeProcess(0),
+        sleep=sleeps.append,
+        emit=events.append,
+        restart_delay_seconds=2.0,
+        max_restart_delay_seconds=10.0,
+    )
+
+    supervisor.run_once()
+
+    assert sleeps == [2.0]
+    assert [event["event"] for event in events] == [
+        "fleet.tunnel.started",
+        "fleet.tunnel.exited",
+        "fleet.tunnel.restart_scheduled",
+    ]

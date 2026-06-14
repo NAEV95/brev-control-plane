@@ -118,17 +118,22 @@ class TunnelSupervisor:
                 }
             )
             del self._processes[spec.instance_name]
+            delay = (
+                self._restart_delays[spec.instance_name]
+                if returncode != 0
+                else self.restart_delay_seconds
+            )
+            self.emit(
+                {
+                    "event": "fleet.tunnel.restart_scheduled",
+                    "instance": spec.instance_name,
+                    "delay_seconds": delay,
+                    "returncode": returncode,
+                }
+            )
+            if delay > 0:
+                self.sleep(delay)
             if returncode != 0:
-                delay = self._restart_delays[spec.instance_name]
-                self.emit(
-                    {
-                        "event": "fleet.tunnel.restart_scheduled",
-                        "instance": spec.instance_name,
-                        "delay_seconds": delay,
-                    }
-                )
-                if delay > 0:
-                    self.sleep(delay)
                 self._restart_delays[spec.instance_name] = min(
                     self.max_restart_delay_seconds,
                     max(self.restart_delay_seconds, delay * 2),
