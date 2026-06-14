@@ -93,13 +93,23 @@ class TunnelSupervisor:
         self._restart_delays = {
             spec.instance_name: restart_delay_seconds for spec in specs
         }
+        self._processes: dict[str, TunnelProcess] = {}
 
     def run_once(self) -> None:
         for spec in self.specs:
+            if spec.instance_name in self._processes:
+                continue
             command = build_reverse_tunnel_command(spec)
             self.emit({"event": "fleet.tunnel.started", "instance": spec.instance_name})
-            process = self.popen(command)
-            returncode = process.wait()
+            self._processes[spec.instance_name] = self.popen(command)
+
+        for spec in self.specs:
+            process = self._processes.get(spec.instance_name)
+            if process is None:
+                continue
+            returncode = process.poll()
+            if returncode is None:
+                continue
             self.emit(
                 {
                     "event": "fleet.tunnel.exited",
@@ -107,6 +117,7 @@ class TunnelSupervisor:
                     "returncode": returncode,
                 }
             )
+            del self._processes[spec.instance_name]
             if returncode != 0:
                 delay = self._restart_delays[spec.instance_name]
                 self.emit(

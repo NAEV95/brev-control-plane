@@ -31,14 +31,16 @@ def test_reverse_tunnel_command_runs_foreground_with_keepalives():
 
 
 class FakeProcess:
-    def __init__(self, returncode: int) -> None:
+    def __init__(self, returncode: int | None) -> None:
         self.returncode = returncode
         self.terminated = False
 
     def wait(self) -> int:
+        if self.returncode is None:
+            raise AssertionError("supervisor must not block on a healthy tunnel")
         return self.returncode
 
-    def poll(self) -> int:
+    def poll(self) -> int | None:
         return self.returncode
 
     def terminate(self) -> None:
@@ -79,3 +81,33 @@ def test_tunnel_supervisor_restarts_exited_processes_without_shell():
         "fleet.tunnel.started",
         "fleet.tunnel.exited",
     ]
+
+
+def test_tunnel_supervisor_starts_all_specs_before_polling():
+    commands: list[list[str]] = []
+    events: list[dict[str, object]] = []
+
+    specs = [
+        ReverseTunnelSpec(
+            instance_name="worker-001",
+            remote_port=8774,
+            local_host="127.0.0.1",
+            local_port=8776,
+        ),
+        ReverseTunnelSpec(
+            instance_name="worker-002",
+            remote_port=8774,
+            local_host="127.0.0.1",
+            local_port=8776,
+        ),
+    ]
+    supervisor = TunnelSupervisor(
+        specs=specs,
+        popen=lambda command: commands.append(command) or FakeProcess(None),
+        emit=events.append,
+    )
+
+    supervisor.run_once()
+
+    assert [command[-1] for command in commands] == ["worker-001", "worker-002"]
+    assert [event["instance"] for event in events] == ["worker-001", "worker-002"]
