@@ -51,6 +51,10 @@ def build_reverse_tunnel_command(spec: ReverseTunnelSpec) -> list[str]:
             f"ConnectTimeout={spec.connect_timeout}",
             "-o",
             "BatchMode=yes",
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            "ControlPersist=no",
         ]
     )
     for option in spec.extra_ssh_options:
