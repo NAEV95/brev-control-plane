@@ -28,7 +28,7 @@ def render_worker_bootstrap(
             f"rm -rf {repo_dir}",
             f"git clone {shlex.quote(repo_url)} {repo_dir}",
             f"cd {repo_dir}",
-            "python3 -m pip install -e .",
+            "python3 -m pip install --user .",
             "mkdir -p " + work_dir,
             "nohup python3 -m brev_control_plane worker run "
             f"--server-url {shlex.quote(server_url)} "

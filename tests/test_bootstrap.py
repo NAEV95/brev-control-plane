@@ -1,7 +1,7 @@
 from brev_control_plane.bootstrap import render_worker_bootstrap
 
 
-def test_bootstrap_renderer_launches_worker_with_token_env_reference_only():
+def test_bootstrap_renderer_launches_worker_with_user_install_and_token_env_reference_only():
     script = render_worker_bootstrap(
         repo_url="https://example.invalid/org/repo.git",
         server_url="https://queue.example.invalid",
@@ -10,7 +10,8 @@ def test_bootstrap_renderer_launches_worker_with_token_env_reference_only():
     )
 
     assert "git clone https://example.invalid/org/repo.git" in script
-    assert "python3 -m pip install -e" in script
+    assert "python3 -m pip install --user ." in script
+    assert "python3 -m pip install -e" not in script
     assert "--server-url https://queue.example.invalid" in script
     assert "--token-env QUEUE_TOKEN" in script
     assert "--worker-id worker-001" in script
