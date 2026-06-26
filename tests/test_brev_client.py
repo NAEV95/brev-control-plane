@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -45,7 +46,7 @@ def test_search_cpu_parses_brev_search_cpu_json():
     assert client.search_cpu() == [{"type": "cpu-small", "vcpus": 4}]
 
 
-def test_create_instance_runs_brev_create_with_type_and_timeout():
+def test_create_instance_runs_brev_create_with_cpu_type():
     calls = []
 
     def runner(argv):
@@ -62,17 +63,7 @@ def test_create_instance_runs_brev_create_with_type_and_timeout():
         )
         == "created"
     )
-    assert calls == [
-        [
-            "brev",
-            "create",
-            "smoke-001",
-            "--type",
-            "n2d-highcpu-2",
-            "--timeout",
-            "900",
-        ]
-    ]
+    assert calls == [["brev", "create", "smoke-001", "--cpu", "n2d-highcpu-2"]]
 
 
 def test_delete_instance_runs_brev_delete():
@@ -88,7 +79,7 @@ def test_delete_instance_runs_brev_delete():
     assert calls == [["brev", "delete", "smoke-001"]]
 
 
-def test_exec_instances_runs_brev_exec_for_names_and_command():
+def test_exec_instances_runs_ssh_for_each_name_and_command():
     calls = []
 
     def runner(argv):
@@ -99,14 +90,27 @@ def test_exec_instances_runs_brev_exec_for_names_and_command():
 
     assert (
         client.exec_instances(["smoke-001", "smoke-002"], "echo hello", host=True)
-        == "ran"
+        == "ran\nran"
     )
     assert calls == [
-        ["brev", "exec", "smoke-001", "smoke-002", "--host", "echo hello"]
+        [
+            "ssh",
+            "-F",
+            str(Path.home() / ".brev" / "ssh_config"),
+            "smoke-001",
+            "echo hello",
+        ],
+        [
+            "ssh",
+            "-F",
+            str(Path.home() / ".brev" / "ssh_config"),
+            "smoke-002",
+            "echo hello",
+        ],
     ]
 
 
-def test_exec_instance_runs_brev_exec_for_one_name_and_command():
+def test_exec_instance_runs_ssh_for_one_name_and_command():
     calls = []
 
     def runner(argv):
@@ -116,7 +120,15 @@ def test_exec_instance_runs_brev_exec_for_one_name_and_command():
     client = BrevClient(binary="brev", runner=runner)
 
     assert client.exec_instance("smoke-001", "echo hello", host=True) == "ran"
-    assert calls == [["brev", "exec", "smoke-001", "--host", "echo hello"]]
+    assert calls == [
+        [
+            "ssh",
+            "-F",
+            str(Path.home() / ".brev" / "ssh_config"),
+            "smoke-001",
+            "echo hello",
+        ]
+    ]
 
 
 def test_copy_to_instance_runs_brev_copy_to_remote_path(tmp_path):
